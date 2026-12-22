@@ -575,6 +575,8 @@ pub struct App {
     pub editing: Option<String>,
     composing: bool,
     last_keystroke: Option<Instant>,
+    /// When to automatically clear the system clipboard after a copy action.
+    pub clipboard_clear_at: Option<Instant>,
     /// The search pane beside the open chat: its query, day filter and the
     /// matches it lists.
     pub chat_search_open: bool,
@@ -1853,6 +1855,7 @@ impl App {
             all_unread_stale: true,
             all_unread_kept: HashSet::new(),
             toasts: Vec::new(),
+            clipboard_clear_at: None,
             actions: Vec::new(),
             composer_undo_epoch: 0,
             prefilled: None,
@@ -9011,7 +9014,9 @@ impl App {
                 }
             }
             Action::OpenFile(path) => self.open_in_another_app(path, |path| {
-                open::that_detached(path).map_err(|error| error.to_string())
+                let open_path = crate::vault::materialize_for_external_open(path)
+                    .map_err(|error| error.to_string())?;
+                open::that_detached(open_path.as_ref()).map_err(|error| error.to_string())
             }),
             Action::OpenLog(path) => self.backend.send(Command::OpenLog(path)),
             Action::ExportChat {
@@ -9079,12 +9084,24 @@ impl App {
                     self.dialog = Some(Dialog::JoinGroup);
                     self.backend.send(Command::PreviewInvite(code));
                 } else if let Some(url) = crate::safety::external_url(&url) {
-                    ctx.open_url(egui::OpenUrl::new_tab(url));
+                    if let Some(risk) = crate::safety::external_url_risk(&url) {
+                        self.dialog = Some(Dialog::ConfirmOpenRiskyUrl { url, risk });
+                    } else {
+                        ctx.open_url(egui::OpenUrl::new_tab(url));
+                    }
                 } else {
                     self.toast_error(crate::i18n::gettext(
                         self.locale,
                         "This link type cannot be opened from ZapFast",
                     ));
+                }
+            }
+            Action::OpenConfirmedUrl(url) => {
+                if matches!(self.dialog, Some(Dialog::ConfirmOpenRiskyUrl { .. })) {
+                    self.dialog = None;
+                }
+                if let Some(safe) = crate::safety::external_url(&url) {
+                    ctx.open_url(egui::OpenUrl::new_tab(safe));
                 }
             }
             Action::JoinCallLink { token, video } => {
@@ -9099,9 +9116,11 @@ impl App {
             }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
+                self.schedule_clipboard_clear();
                 self.toast(crate::i18n::gettext(self.locale, "Copied"));
             }
             Action::CopyImage(path) => {
+                self.schedule_clipboard_clear();
                 self.backend.send(Command::PrepareClipboardImage(path));
             }
             Action::DismissToast(index) => {
@@ -11666,7 +11685,23 @@ impl App {
     }
 
     /// Processes app state shared by windowed and headless modes.
+    fn schedule_clipboard_clear(&mut self) {
+        let secs = self.settings.auto_clear_clipboard_secs;
+        self.clipboard_clear_at = (secs > 0).then(|| Instant::now() + Duration::from_secs(secs));
+    }
+
     pub fn background_frame(&mut self, ctx: &egui::Context) {
+        crate::vault::set_media_cache_encryption(self.settings.encrypt_media_cache);
+        crate::vault::set_session_encryption(self.settings.encrypt_session_at_rest);
+        if let Some(deadline) = self.clipboard_clear_at {
+            let now = Instant::now();
+            if now >= deadline {
+                self.clipboard_clear_at = None;
+                ctx.copy_text(String::new());
+            } else {
+                ctx.request_repaint_after(deadline.saturating_duration_since(now));
+            }
+        }
         // Events are drained before frame_ui observes focus. Losing focus in
         // this frame must take effect before an incoming chat update can read it.
         if self.window_hidden || ctx.input(|input| input.viewport().focused) == Some(false) {

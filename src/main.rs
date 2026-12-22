@@ -870,6 +870,7 @@ impl Shell {
         };
         fastframe_titlebar::align_traffic_lights(frame, ctx, title_bar);
         zapfast::backdrop::apply(frame, &app.palette, self.transparent);
+        zapfast::backdrop::apply_screen_capture_shield(frame, app.settings.screen_capture_shield);
         #[cfg(feature = "demo")]
         {
             // Keep requesting the configured screenshot size until it is applied.

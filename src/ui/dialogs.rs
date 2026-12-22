@@ -78,7 +78,8 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::AddGroupMembers(_) => 420.0,
                 Dialog::ConfirmResetInviteLink(_)
                 | Dialog::ConfirmRemoveMember { .. }
-                | Dialog::ConfirmJoinCallLink { .. } => 380.0,
+                | Dialog::ConfirmJoinCallLink { .. }
+                | Dialog::ConfirmOpenRiskyUrl { .. } => 380.0,
             });
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
@@ -150,6 +151,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::ConfirmJoinCallLink { token, video } => {
                     confirm_join_call_link(app, ui, token, video)
+                }
+                Dialog::ConfirmOpenRiskyUrl { url, risk } => {
+                    confirm_open_risky_url(app, ui, url, risk)
                 }
             }
         });
@@ -1746,6 +1750,32 @@ fn confirm_reset_invite_link(app: &mut App, ui: &mut egui::Ui, chat: &str) {
 
 /// Asks before joining a call link: the message, button or preview that
 /// held it may have said anything, and joining turns on the microphone.
+fn confirm_open_risky_url(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    url: String,
+    risk: crate::safety::ExternalUrlRisk,
+) {
+    let palette = app.palette;
+    title(ui, app, "Open suspicious link?");
+    let reason = match risk {
+        crate::safety::ExternalUrlRisk::UnencryptedHttp => {
+            "This link uses unencrypted HTTP instead of HTTPS. Network traffic could be intercepted."
+        }
+        crate::safety::ExternalUrlRisk::PunycodeHost => {
+            "This link uses a Punycode (xn--) domain, which can disguise a lookalike phishing address."
+        }
+        crate::safety::ExternalUrlRisk::UserInfo => {
+            "This link contains a username before '@' (user@host), which is often used to spoof the real destination."
+        }
+    };
+    theme::paragraph(ui, reason, theme::regular(13.5), palette.text);
+    ui.add_space(4.0);
+    theme::paragraph(ui, &url, theme::regular(12.0), palette.secondary);
+    ui.add_space(10.0);
+    confirm_buttons(app, ui, "Open anyway", Action::OpenConfirmedUrl(url));
+}
+
 fn confirm_join_call_link(app: &mut App, ui: &mut egui::Ui, token: String, video: bool) {
     let palette = app.palette;
     let locale = app.locale;

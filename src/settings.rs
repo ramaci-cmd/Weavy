@@ -544,6 +544,18 @@ pub struct Settings {
     pub app_lock_hash: Option<String>,
     /// How long ZapFast may go unused before the app lock locks it.
     pub app_lock_after: AutoLock,
+    /// Encrypt downloaded media cache files (`cache/accounts/<id>/`) at rest
+    /// with AES-256-GCM and a key stored in the OS keyring.
+    pub encrypt_media_cache: bool,
+    /// Seal `session.db` with AES-256-GCM (`session.db.enc`) on clean exit and
+    /// unseal it on startup.
+    pub encrypt_session_at_rest: bool,
+    /// Prevent screenshots and screen recordings of the app window on Windows
+    /// (`WDA_EXCLUDEFROMCAPTURE`).
+    pub screen_capture_shield: bool,
+    /// Automatically clear the system clipboard this many seconds after copying
+    /// from ZapFast (`0` disables auto-clear).
+    pub auto_clear_clipboard_secs: u64,
     /// Last window width in logical pixels (points at zoom 1), remembered
     /// across restarts; see [`fastframe_shell::window::Geometry`]. `None`
     /// uses the default size.
@@ -728,6 +740,10 @@ impl Default for Settings {
             chat_lock_hint_dismissed: false,
             app_lock_hash: None,
             app_lock_after: AutoLock::default(),
+            encrypt_media_cache: true,
+            encrypt_session_at_rest: true,
+            screen_capture_shield: false,
+            auto_clear_clipboard_secs: 30,
             window_width: None,
             window_height: None,
             window_x: None,

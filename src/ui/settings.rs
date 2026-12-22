@@ -646,6 +646,58 @@ fn sections(app: &App) -> Vec<Section> {
         |settings| &mut settings.send_typing,
     );
     app_lock_rows(app, &mut privacy);
+    privacy.toggle(
+        "Encrypt media cache",
+        "Encrypt downloaded photos and voice notes on disk with AES-256-GCM.",
+        |settings| &mut settings.encrypt_media_cache,
+    );
+    privacy.toggle(
+        "Encrypt session at rest",
+        "Seal session.db on exit and unseal it on launch using the OS keyring.",
+        |settings| &mut settings.encrypt_session_at_rest,
+    );
+    #[cfg(windows)]
+    privacy.toggle(
+        "Screen capture shield",
+        "Block screenshots and screen recordings of the app window.",
+        |settings| &mut settings.screen_capture_shield,
+    );
+    privacy.row(
+        "Auto-clear clipboard",
+        "Automatically clear copied text or images after a delay.",
+        move |ui, app| {
+            let selected = app.settings.auto_clear_clipboard_secs;
+            let label = match selected {
+                0 => "Off",
+                15 => "15 seconds",
+                30 => "30 seconds",
+                60 => "1 minute",
+                _ => "Custom",
+            };
+            let response = egui::ComboBox::from_id_salt("auto_clear_clipboard")
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    for (secs, text) in [
+                        (0_u64, "Off"),
+                        (15, "15 seconds"),
+                        (30, "30 seconds"),
+                        (60, "1 minute"),
+                    ] {
+                        if ui
+                            .selectable_value(
+                                &mut app.settings.auto_clear_clipboard_secs,
+                                secs,
+                                text,
+                            )
+                            .clicked()
+                        {
+                            app.mark_settings_dirty();
+                        }
+                    }
+                });
+            let _ = response;
+        },
+    );
     privacy.row(
         translated(locale, "Blocked contacts"),
         "",

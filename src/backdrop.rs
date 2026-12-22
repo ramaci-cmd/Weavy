@@ -58,6 +58,15 @@ pub fn apply(frame: &eframe::Frame, palette: &crate::theme::Palette, transparent
     ACTIVE.store(platform::apply(frame, palette, wanted), Ordering::Relaxed);
 }
 
+/// Prevents screenshots and screen recordings of the app window when `enabled`
+/// is true (Windows `WDA_EXCLUDEFROMCAPTURE`). Cheap to call every frame.
+pub fn apply_screen_capture_shield(frame: &eframe::Frame, enabled: bool) {
+    #[cfg(windows)]
+    platform::apply_screen_capture_shield(frame, enabled);
+    #[cfg(not(windows))]
+    let _ = (frame, enabled);
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     pub fn may_show_through() -> bool {
@@ -92,6 +101,34 @@ mod platform {
     /// The window last given a backdrop, whether it was dark, and whether
     /// Windows accepted it, so DWM is asked only when something changes.
     static APPLIED: Mutex<Option<(isize, bool, bool, bool)>> = Mutex::new(None);
+    static SHIELD: Mutex<Option<(isize, bool)>> = Mutex::new(None);
+
+    pub fn apply_screen_capture_shield(frame: &eframe::Frame, enabled: bool) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
+        };
+        let Ok(handle) = frame.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+            return;
+        };
+        let hwnd = HWND(handle.hwnd.get() as *mut _);
+        let key = (handle.hwnd.get(), enabled);
+        let mut guard = SHIELD.lock().unwrap_or_else(|p| p.into_inner());
+        if *guard == Some(key) {
+            return;
+        }
+        let affinity = if enabled {
+            WDA_EXCLUDEFROMCAPTURE
+        } else {
+            WDA_NONE
+        };
+        // SAFETY: `hwnd` is a live window owned by this process on the UI thread.
+        if unsafe { SetWindowDisplayAffinity(hwnd, affinity) }.is_ok() {
+            *guard = Some(key);
+        }
+    }
 
     pub fn apply(frame: &eframe::Frame, palette: &crate::theme::Palette, wanted: bool) -> bool {
         let Ok(handle) = frame.window_handle() else {

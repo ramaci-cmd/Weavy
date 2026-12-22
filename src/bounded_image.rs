@@ -702,6 +702,19 @@ impl ImageLoader for BoundedImageLoader {
         };
         match ctx.try_load_bytes(file) {
             Ok(BytesPoll::Ready { bytes, .. }) => {
+                let bytes: Bytes = if crate::vault::is_encrypted_blob(&bytes) {
+                    match crate::vault::maybe_decrypt_media_bytes(&bytes) {
+                        Ok(std::borrow::Cow::Owned(plain)) => Bytes::Shared(Arc::from(plain)),
+                        Ok(std::borrow::Cow::Borrowed(_)) => bytes,
+                        Err(_) => {
+                            return Err(LoadError::Loading(
+                                "Could not decrypt encrypted media cache".to_owned(),
+                            ));
+                        }
+                    }
+                } else {
+                    bytes
+                };
                 // Only this loader reads a scaled URI, and the image crate
                 // decodes a still frame of any format it recognises.
                 if cover.is_none() && deferred(&bytes) {

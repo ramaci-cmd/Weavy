@@ -713,7 +713,19 @@ async fn publish_attachment(temporary: &Path, path: &Path) -> Result<(), String>
     }
     tokio::fs::rename(temporary, path)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    if crate::vault::media_cache_encryption_enabled()
+        && crate::vault::is_vault_cache_extension(path)
+        && path.components().any(|c| c.as_os_str() == "cache")
+        && let Some(key) = crate::vault::primary_active_key()
+    {
+        let owned = path.to_path_buf();
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = crate::vault::seal_media_file_in_place(&key, &owned);
+        })
+        .await;
+    }
+    Ok(())
 }
 
 /// Publishes a complete attachment at `path`, or at the first free
@@ -1590,6 +1602,8 @@ pub async fn run(
     worker.stop_chat_export().await;
     worker.shutdown_call().await;
     worker.stop_bot().await;
+    seal_session_if_enabled(&worker.dirs.session_db());
+    crate::vault::clear_active_keys();
 }
 
 impl Worker {
@@ -3791,7 +3805,11 @@ impl Worker {
         let path = self.dirs.session_db();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
+            if let Ok(key) = crate::vault::key_for_dir(parent) {
+                crate::vault::register_active_key(key);
+            }
         }
+        unseal_session_if_needed(&path);
         let store = match device_store::open(self.locale, &path).await {
             Ok(store) => store,
             Err(error) => {
@@ -14086,11 +14104,49 @@ fn media_path(dir: &Path, chat: &str, id: &str, mime: &str, file_name: Option<&s
     dir.join(format!("{stem}.{extension}"))
 }
 
+const SESSION_DB_AAD: &[u8] = b"zapfast-session-db-v1";
+
+fn unseal_session_if_needed(session_db: &Path) {
+    let enc_path = session_db.with_extension("db.enc");
+    if session_db.exists() || !enc_path.exists() {
+        return;
+    }
+    let Some(parent) = session_db.parent() else {
+        return;
+    };
+    let Ok(key) = crate::vault::key_for_dir(parent) else {
+        return;
+    };
+    if let Err(error) = crate::vault::unseal_file(&key, SESSION_DB_AAD, &enc_path, session_db) {
+        log::warn!("could not unseal session.db.enc: {error}");
+    }
+}
+
+fn seal_session_if_enabled(session_db: &Path) {
+    if !crate::vault::session_encryption_enabled() || !session_db.exists() {
+        return;
+    }
+    let Some(parent) = session_db.parent() else {
+        return;
+    };
+    let Ok(key) = crate::vault::key_for_dir(parent) else {
+        return;
+    };
+    let enc_path = session_db.with_extension("db.enc");
+    if let Err(error) = crate::vault::seal_file(&key, SESSION_DB_AAD, session_db, &enc_path) {
+        log::warn!("could not seal session.db: {error}");
+    }
+}
+
 /// Copy `source` to `target`, skipping a target that is the source itself:
 /// `fs::copy` truncates the destination first, which would empty the file.
 fn copy_unless_same_file(source: &Path, target: &Path) -> std::io::Result<()> {
     if is_same_file(source, target) {
         return Ok(());
+    }
+    if crate::vault::is_encrypted_file(source) {
+        let plain = crate::vault::read_maybe_encrypted(source)?;
+        return std::fs::write(target, &plain);
     }
     std::fs::copy(source, target).map(|_| ())
 }

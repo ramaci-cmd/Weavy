@@ -95,6 +95,37 @@ pub fn external_url(value: &str) -> Option<String> {
     }
 }
 
+/// Risk classification for an external URL that passed [`external_url`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalUrlRisk {
+    /// Unencrypted `http://` transport (vulnerable to MITM).
+    UnencryptedHttp,
+    /// Internationalized domain (`xn--` punycode), often used for homograph phishing.
+    PunycodeHost,
+    /// Embedded credentials (`user@host`), often used to spoof the visible domain.
+    UserInfo,
+}
+
+/// Returns a warning classification when `value` is technically openable but
+/// carries phishing or transport risks the user should confirm first.
+pub fn external_url_risk(value: &str) -> Option<ExternalUrlRisk> {
+    let url = reqwest::Url::parse(value).ok()?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Some(ExternalUrlRisk::UserInfo);
+    }
+    if let Some(host) = url.host_str()
+        && host
+            .split('.')
+            .any(|label| label.to_ascii_lowercase().starts_with("xn--"))
+    {
+        return Some(ExternalUrlRisk::PunycodeHost);
+    }
+    if url.scheme() == "http" {
+        return Some(ExternalUrlRisk::UnencryptedHttp);
+    }
+    None
+}
+
 /// Image formats decoded by ZapFast's in-process preview.
 pub fn can_preview_image(path: &Path) -> bool {
     let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
@@ -260,6 +291,23 @@ pub fn can_open_attachment(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn risky_external_urls_are_flagged() {
+        assert_eq!(external_url_risk("https://example.com/path"), None);
+        assert_eq!(
+            external_url_risk("http://example.com/login"),
+            Some(ExternalUrlRisk::UnencryptedHttp)
+        );
+        assert_eq!(
+            external_url_risk("https://xn--pple-43d.com"),
+            Some(ExternalUrlRisk::PunycodeHost)
+        );
+        assert_eq!(
+            external_url_risk("https://google.com@evil.example/phish"),
+            Some(ExternalUrlRisk::UserInfo)
+        );
+    }
 
     #[test]
     fn file_names_cannot_hide_their_extension() {

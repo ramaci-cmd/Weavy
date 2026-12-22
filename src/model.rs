@@ -2823,6 +2823,12 @@ pub enum Dialog {
         token: String,
         video: bool,
     },
+    /// Asks before opening an external URL flagged as risky (`http://`,
+    /// punycode `xn--`, or `user@host`).
+    ConfirmOpenRiskyUrl {
+        url: String,
+        risk: crate::safety::ExternalUrlRisk,
+    },
 }
 
 /// One recipient's receipts for one of our group messages.
@@ -3278,6 +3284,8 @@ pub enum Action {
         files: Vec<(PathBuf, String)>,
     },
     OpenUrl(String),
+    /// Opens an external URL after the user confirmed a security warning.
+    OpenConfirmedUrl(String),
     /// Joins a call link once its confirmation is accepted.
     JoinCallLink {
         token: String,

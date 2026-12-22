@@ -614,19 +614,46 @@ fn clip_length(samples: usize) -> Duration {
 /// Decodes a file to mono 48 kHz samples. OGG/Opus uses `voice`; other
 /// supported formats use rodio.
 fn decode_file(path: &Path) -> Result<Vec<f32>, String> {
-    let bytes =
-        std::fs::read(path).map_err(|error| format!("Could not read the audio: {error}"))?;
+    let encrypted = crate::vault::is_encrypted_file(path);
+    let bytes = crate::vault::read_maybe_encrypted(path)
+        .map_err(|error| format!("Could not read the audio: {error}"))?;
     if bytes.starts_with(b"OggS")
         && let Ok(samples) = voice::decode(&bytes)
     {
         return Ok(samples);
     }
-    let file =
-        std::fs::File::open(path).map_err(|error| format!("Could not read the audio: {error}"))?;
-    // From a file, so the decoder knows its length and may seek: an M4A whose
-    // index (moov) follows its audio, as many recorders write it, needs both.
-    let decoder = rodio::Decoder::try_from(file)
-        .map_err(|error| format!("Could not decode the audio: {error}"))?;
+    let decoder = if encrypted {
+        // Materialize non-Ogg encrypted audio (such as M4A) to a short-lived
+        // temp file with its extension so rodio can seek and probe the container.
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("bin");
+        let tmp = std::env::temp_dir().join(format!(
+            "wa-enteng-audio-{}-{}.{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+            ext
+        ));
+        std::fs::write(&tmp, &bytes)
+            .map_err(|error| format!("Could not read the audio: {error}"))?;
+        let file = std::fs::File::open(&tmp);
+        let decoded = file
+            .map_err(|error| format!("Could not read the audio: {error}"))
+            .and_then(|f| {
+                rodio::Decoder::try_from(f)
+                    .map_err(|error| format!("Could not decode the audio: {error}"))
+            });
+        crate::vault::secure_delete(&tmp);
+        decoded?
+    } else {
+        let file = std::fs::File::open(path)
+            .map_err(|error| format!("Could not read the audio: {error}"))?;
+        // From a file, so the decoder knows its length and may seek: an M4A whose
+        // index (moov) follows its audio, as many recorders write it, needs both.
+        rodio::Decoder::try_from(file)
+            .map_err(|error| format!("Could not decode the audio: {error}"))?
+    };
     let channels = decoder.channels().get();
     let rate = decoder.sample_rate().get();
     // As for OGG/Opus, the decoded length is bounded, not the file's. The
