@@ -384,7 +384,8 @@ harness = false
 demo = []
 
 [profile.release]
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
