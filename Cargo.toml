@@ -384,7 +384,7 @@ harness = false
 demo = []
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = true
