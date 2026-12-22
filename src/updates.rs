@@ -11,6 +11,12 @@ pub use fastframe_update::{
 };
 use fastframe_update::{MacConfig, ReqwestTransport, UpdateConfig};
 
+/// Fork builds disable upstream self-updates so official `crmne/zapfast` releases
+/// never overwrite local optimizations (unit tests still exercise the state machine).
+pub fn is_auto_update_enabled() -> bool {
+    cfg!(test)
+}
+
 /// ZapFast's releases and the names its installations have had.
 pub const CONFIG: UpdateConfig = UpdateConfig {
     // Cask and bundle names from before the rename. This also accepts
