@@ -1560,10 +1560,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
             Frame::new()
                 .fill(Color32::TRANSPARENT)
                 .inner_margin(Margin {
-                    left: 8,
-                    right: 8,
+                    left: 12,
+                    right: 12,
                     top: 0,
-                    bottom: 8,
+                    bottom: 10,
                 }),
         )
         .show(ui, |ui| {

@@ -253,7 +253,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                         header_title(
                             ui,
                             &tab_title(app, &app.page),
-                            theme::bold(20.0),
+                            theme::bold(22.0),
                             palette.text,
                             buttons_width,
                         );
