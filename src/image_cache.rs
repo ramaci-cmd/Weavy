@@ -128,6 +128,18 @@ pub fn forget(ctx: &egui::Context, uri: &str) {
     }
 }
 
+/// Releases every tracked image and clears egui's image cache (e.g. when hidden to tray).
+pub fn forget_all(ctx: &egui::Context) {
+    let registry = registry(ctx);
+    let mut entries = registry.0.lock().unwrap_or_else(|p| p.into_inner());
+    if entries.is_empty() {
+        return;
+    }
+    entries.clear();
+    drop(entries);
+    ctx.forget_all_images();
+}
+
 /// Forgets the images that have not been drawn for the longest, until the
 /// rest fit in the budget (48 MiB of decoded pixels).
 ///

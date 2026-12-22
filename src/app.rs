@@ -11690,8 +11690,16 @@ impl App {
         self.actions.extend(crate::macos::drain(self.window_hidden));
         self.handle_control_commands();
         self.poll_custom_themes();
-        let wallpaper = self.account().settings.wallpaper_image.clone();
-        self.wallpaper_image.sync(wallpaper.as_deref(), &self.waker);
+        let wallpaper = (!self.window_hidden)
+            .then(|| self.account().settings.wallpaper_image.clone())
+            .flatten();
+        if self.window_hidden {
+            crate::image_cache::forget_all(ctx);
+            crate::animation::release(ctx, egui::Id::unique("default"));
+            self.wallpaper_image = crate::wallpaper::CustomImage::default();
+        } else {
+            self.wallpaper_image.sync(wallpaper.as_deref(), &self.waker);
+        }
         self.handle_notification_opens();
         // Before this frame's pages: a reader who moved on ends the wait.
         self.end_pending_follow(ctx);
